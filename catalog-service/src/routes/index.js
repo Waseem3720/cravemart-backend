@@ -1,0 +1,17 @@
+const express = require('express');
+
+const categoryRoutes = require('./category.routes');
+const brandRoutes = require('./brand.routes');
+const productRoutes = require('./product.routes');
+const reviewRoutes = require('./review.routes');
+const bannerRoutes = require('./banner.routes');
+
+const router = express.Router();
+
+router.use('/categories', categoryRoutes);
+router.use('/brands', brandRoutes);
+router.use('/products', productRoutes);
+router.use('/reviews', reviewRoutes);
+router.use('/banners', bannerRoutes);
+
+module.exports = router;

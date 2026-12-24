@@ -1,0 +1,311 @@
+services:
+  # =========================================================================
+  # 1. PostgreSQL 16 (7 isolated service databases initialized by init-db.sh)
+  # =========================================================================
+  db:
+    image: postgres:16-alpine
+    container_name: cravemart-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cravemart}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: postgres
+      DB_NAME_PREFIX: ${DB_NAME_PREFIX:-cravemart}
+    volumes:
+      - cravemart_pgdata:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/00-init-db.sh:ro
+      - ./identity-service/database/schema.sql:/schemas/identity-service-schema.sql:ro
+      - ./catalog-service/database/schema.sql:/schemas/catalog-service-schema.sql:ro
+      - ./inventory-service/database/schema.sql:/schemas/inventory-service-schema.sql:ro
+      - ./order-service/database/schema.sql:/schemas/order-service-schema.sql:ro
+      - ./procurement-service/database/schema.sql:/schemas/procurement-service-schema.sql:ro
+      - ./payment-service/database/schema.sql:/schemas/payment-service-schema.sql:ro
+      - ./platform-service/database/schema.sql:/schemas/platform-service-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cravemart} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 2. Identity Service (Port 3001) - Internal only
+  # =========================================================================
+  identity-service:
+    build:
+      context: ./identity-service
+      dockerfile: Dockerfile
+    container_name: cravemart-identity
+    restart: unless-stopped
+    environment: &service-env
+      NODE_ENV: ${NODE_ENV:-production}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${IDENTITY_DB_NAME:-cravemart_identity}
+      DB_USER: ${POSTGRES_USER:-cravemart}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_SSL: "false"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      JWT_REFRESH_EXPIRES_IN_DAYS: ${JWT_REFRESH_EXPIRES_IN_DAYS:-30}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set in .env}
+      CORS_ORIGIN: ${CORS_ORIGIN:?CORS_ORIGIN must be set in .env}
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      CATALOG_SERVICE_URL: http://catalog-service:3002
+      INVENTORY_SERVICE_URL: http://inventory-service:3003
+      ORDER_SERVICE_URL: http://order-service:3004
+      PROCUREMENT_SERVICE_URL: http://procurement-service:3005
+      PAYMENT_SERVICE_URL: http://payment-service:3006
+      PLATFORM_SERVICE_URL: http://platform-service:3007
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 3. Catalog Service (Port 3002) - Internal only
+  # =========================================================================
+  catalog-service:
+    build:
+      context: ./catalog-service
+      dockerfile: Dockerfile
+    container_name: cravemart-catalog
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      DB_NAME: ${CATALOG_DB_NAME:-cravemart_catalog}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3002/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 4. Inventory Service (Port 3003) - Internal only
+  # =========================================================================
+  inventory-service:
+    build:
+      context: ./inventory-service
+      dockerfile: Dockerfile
+    container_name: cravemart-inventory
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      DB_NAME: ${INVENTORY_DB_NAME:-cravemart_inventory}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3003/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 5. Order Service (Port 3004) - Internal only
+  # =========================================================================
+  order-service:
+    build:
+      context: ./order-service
+      dockerfile: Dockerfile
+    container_name: cravemart-order
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      DB_NAME: ${ORDER_DB_NAME:-cravemart_order}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3004/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 6. Procurement Service (Port 3005) - Internal only
+  # =========================================================================
+  procurement-service:
+    build:
+      context: ./procurement-service
+      dockerfile: Dockerfile
+    container_name: cravemart-procurement
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      DB_NAME: ${PROCUREMENT_DB_NAME:-cravemart_procurement}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3005/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 7. Payment Service (Port 3006) - Internal only
+  # =========================================================================
+  payment-service:
+    build:
+      context: ./payment-service
+      dockerfile: Dockerfile
+    container_name: cravemart-payment
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      DB_NAME: ${PAYMENT_DB_NAME:-cravemart_payment}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3006/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 8. Platform Service (Port 3007) - Internal only
+  # =========================================================================
+  platform-service:
+    build:
+      context: ./platform-service
+      dockerfile: Dockerfile
+    container_name: cravemart-platform
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      DB_NAME: ${PLATFORM_DB_NAME:-cravemart_platform}
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?SETTINGS_ENCRYPTION_KEY must be set in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3007/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 9. Media Service (Port 3008) - Internal only, persistent VPS uploads
+  # =========================================================================
+  media-service:
+    build:
+      context: ./media-service
+      dockerfile: Dockerfile
+    container_name: cravemart-media
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      IDENTITY_DB_NAME: ${IDENTITY_DB_NAME:-cravemart_identity}
+      CATALOG_DB_NAME: ${CATALOG_DB_NAME:-cravemart_catalog}
+      ORDER_DB_NAME: ${ORDER_DB_NAME:-cravemart_order}
+      PLATFORM_DB_NAME: ${PLATFORM_DB_NAME:-cravemart_platform}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      UPLOAD_DIR: ${UPLOAD_DIR:-/var/lib/cravemart/uploads}
+      PUBLIC_UPLOAD_BASE_URL: ${PUBLIC_UPLOAD_BASE_URL:?PUBLIC_UPLOAD_BASE_URL must be set in .env}
+      SERVE_UPLOADS_LOCALLY: ${SERVE_UPLOADS_LOCALLY:-true}
+      MAX_IMAGE_UPLOAD_MB: ${MAX_IMAGE_UPLOAD_MB:-5}
+      MAX_PDF_UPLOAD_MB: ${MAX_PDF_UPLOAD_MB:-10}
+      MAX_IMAGE_WIDTH: ${MAX_IMAGE_WIDTH:-4096}
+      MAX_IMAGE_HEIGHT: ${MAX_IMAGE_HEIGHT:-4096}
+      MAX_IMAGE_PIXELS: ${MAX_IMAGE_PIXELS:-16777216}
+    volumes:
+      - ${UPLOAD_HOST_DIR:-/var/lib/cravemart/uploads}:/var/lib/cravemart/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3008/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 10. Central API Gateway (Port 3000) - Bound to localhost behind reverse proxy
+  # =========================================================================
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: cravemart-gateway
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${API_GATEWAY_PORT:-6100}:3000"
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      CORS_ORIGIN: ${CORS_ORIGIN:?CORS_ORIGIN must be set in .env}
+      RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-30}
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      CATALOG_SERVICE_URL: http://catalog-service:3002
+      INVENTORY_SERVICE_URL: http://inventory-service:3003
+      ORDER_SERVICE_URL: http://order-service:3004
+      PROCUREMENT_SERVICE_URL: http://procurement-service:3005
+      PAYMENT_SERVICE_URL: http://payment-service:3006
+      PLATFORM_SERVICE_URL: http://platform-service:3007
+      MEDIA_SERVICE_URL: http://media-service:3008
+      SERVE_UPLOADS_LOCALLY: ${SERVE_UPLOADS_LOCALLY:-true}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      identity-service:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      procurement-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      platform-service:
+        condition: service_healthy
+      media-service:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+# ===========================================================================
+# Volumes & Networks
+# ===========================================================================
+volumes:
+  cravemart_pgdata:
+    name: cravemart_pgdata
+    driver: local
+
+networks:
+  cravemart-network:
+    driver: bridge
