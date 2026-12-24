@@ -35,6 +35,18 @@ app.use((req, res, next) => {
   next();
 });
 
+app.get('/', (req, res) => {
+  res.json({
+    success: true,
+    data: {
+      service: config.serviceName,
+      status: 'ok',
+      health: '/health',
+      ready: '/ready',
+    },
+  });
+});
+
 app.get('/health', (req, res) => {
   res.json({
     success: true,
