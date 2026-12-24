@@ -1,24 +1,28 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Creates one database per service and applies its single authoritative schema.sql.
 # Runs automatically on first start of the Postgres container (mounted in
 # /docker-entrypoint-initdb.d) and can also be run by hand:
-#   PGHOST=localhost PGPORT=5432 POSTGRES_USER=cravemart POSTGRES_PASSWORD=cravemart ./init-db.sh
+#   PGHOST=localhost PGPORT=5432 POSTGRES_USER=cravemart POSTGRES_PASSWORD=... ./init-db.sh
 
-set -euo pipefail
+set -eu
 
-PGHOST="${PGHOST:-localhost}"
-PGPORT="${PGPORT:-5432}"
 PGUSER="${PGUSER:-${POSTGRES_USER:-cravemart}}"
-export PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-cravemart}}"
+if [ -n "${PGPASSWORD:-${POSTGRES_PASSWORD:-}}" ]; then
+  export PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-}}"
+fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PREFIX="${DB_NAME_PREFIX:-cravemart}"
 SERVICES="identity catalog inventory order procurement payment platform"
 
 psql_exec() {
-  local db="$1"
+  db="$1"
   shift
-  psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$db" -v ON_ERROR_STOP=1 "$@"
+  if [ -n "${PGHOST:-}" ]; then
+    psql -h "$PGHOST" -p "${PGPORT:-5432}" -U "$PGUSER" -d "$db" -v ON_ERROR_STOP=1 "$@"
+  else
+    psql -U "$PGUSER" -d "$db" -v ON_ERROR_STOP=1 "$@"
+  fi
 }
 
 for svc in $SERVICES; do
