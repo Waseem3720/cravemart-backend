@@ -16,12 +16,12 @@ PREFIX="${DB_NAME_PREFIX:-cravemart}"
 SERVICES="identity catalog inventory order procurement payment platform"
 
 psql_exec() {
-  db="$1"
+  _target_db="$1"
   shift
   if [ -n "${PGHOST:-}" ]; then
-    psql -h "$PGHOST" -p "${PGPORT:-5432}" -U "$PGUSER" -d "$db" -v ON_ERROR_STOP=1 "$@"
+    psql -h "$PGHOST" -p "${PGPORT:-5432}" -U "$PGUSER" -d "$_target_db" -v ON_ERROR_STOP=1 "$@"
   else
-    psql -U "$PGUSER" -d "$db" -v ON_ERROR_STOP=1 "$@"
+    psql -U "$PGUSER" -d "$_target_db" -v ON_ERROR_STOP=1 "$@"
   fi
 }
 
@@ -46,7 +46,7 @@ for svc in $SERVICES; do
     echo "Database ${db} already exists"
   fi
 
-  echo "Applying schema for ${svc}-service"
+  echo "Applying schema for ${svc}-service to ${db}"
   psql_exec "$db" -f "$schema"
 done
 
