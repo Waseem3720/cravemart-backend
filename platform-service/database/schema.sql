@@ -1,13 +1,10 @@
--- CraveMart platform-service schema (Authoritative Fresh-Deployment Schema)
--- Owns: plans, store subscriptions, invoices, SaaS Stripe webhook events,
--- platform settings (incl. encrypted email & Stripe config), support tickets,
--- audit logs, announcements.
---
--- Fresh deployment note:
---   This single file is the authoritative schema for platform-service.
+-- CraveMart platform-service schema (Authoritative Fresh-Deployment Schema — no migration files)
+-- Owns: plans, store subscriptions (with auto_renew/dunning), invoices, SaaS Stripe webhook events,
+-- platform settings & meta (terms, languages, menu_presentation, system_setup, remote config),
+-- remote access sessions/screens/commands, support tickets, audit logs, announcements.
 --
 -- Boundaries:
---   store_id and actor ids are external ids (identity-service). No cross-service FKs.
+--   store_id, branch_id and actor ids are external ids (identity-service). No cross-service FKs.
 --   Grocery customer payments live separately in payment-service.
 
 BEGIN;
@@ -28,12 +25,18 @@ CREATE TABLE IF NOT EXISTS plans (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   code TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
+  plan_type TEXT NOT NULL DEFAULT 'store',
   description TEXT,
   monthly_price_pence INTEGER NOT NULL DEFAULT 0 CHECK (monthly_price_pence >= 0),
   yearly_price_pence INTEGER NOT NULL DEFAULT 0 CHECK (yearly_price_pence >= 0),
+  trial_days INTEGER NOT NULL DEFAULT 14 CHECK (trial_days >= 0),
+  is_popular BOOLEAN NOT NULL DEFAULT FALSE,
+  commission_bps INTEGER NOT NULL DEFAULT 0 CHECK (commission_bps >= 0 AND commission_bps <= 10000),
   max_products INTEGER CHECK (max_products >= 0),
   max_users INTEGER CHECK (max_users >= 0),
   max_riders INTEGER CHECK (max_riders >= 0),
+  max_branches INTEGER NOT NULL DEFAULT 1 CHECK (max_branches >= 1),
+  max_terminals INTEGER NOT NULL DEFAULT 1 CHECK (max_terminals >= 1),
   features JSONB NOT NULL DEFAULT '[]'::jsonb,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   sort_order INTEGER NOT NULL DEFAULT 0,
@@ -53,6 +56,11 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   status TEXT NOT NULL DEFAULT 'trialing'
     CHECK (status IN ('trialing', 'active', 'past_due', 'cancelled')),
   billing_cycle TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_cycle IN ('monthly', 'yearly')),
+  auto_renew BOOLEAN NOT NULL DEFAULT TRUE,
+  payment_method TEXT NOT NULL DEFAULT 'stripe',
+  dunning_attempts INTEGER NOT NULL DEFAULT 0 CHECK (dunning_attempts >= 0),
+  last_payment_error TEXT,
+  last_attempt_at TIMESTAMPTZ,
   trial_ends_at TIMESTAMPTZ,
   current_period_start TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   current_period_end TIMESTAMPTZ NOT NULL,
@@ -127,7 +135,8 @@ CREATE INDEX IF NOT EXISTS idx_stripe_webhook_events_type
   ON stripe_webhook_events (event_type, processed_at DESC);
 
 -- ---------------------------------------------------------------------------
--- platform_settings (key/value platform configuration)
+-- platform_settings (key/value platform configuration & meta: terms, languages,
+-- menu_presentation, system_setup, remote, email, stripe_*, etc.)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS platform_settings (
   key TEXT PRIMARY KEY,
@@ -137,13 +146,27 @@ CREATE TABLE IF NOT EXISTS platform_settings (
 );
 
 -- ---------------------------------------------------------------------------
+-- remote_access_states (remote support sessions, commands & till screen snapshots)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS remote_access_states (
+  store_id UUID PRIMARY KEY,
+  sessions JSONB NOT NULL DEFAULT '[]'::jsonb,
+  commands JSONB NOT NULL DEFAULT '[]'::jsonb,
+  screens JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------------------------
 -- support_tickets
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS support_tickets (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   store_id UUID,
+  branch_id UUID,
   subject TEXT NOT NULL,
   category TEXT,
+  channel TEXT NOT NULL DEFAULT 'dashboard',
+  requester TEXT,
   priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'pending', 'resolved', 'closed')),
   created_by_type TEXT CHECK (created_by_type IN ('user', 'customer', 'rider', 'platform_admin', 'system')),
@@ -223,6 +246,10 @@ CREATE TRIGGER trg_invoices_updated_at BEFORE UPDATE ON invoices
 
 DROP TRIGGER IF EXISTS trg_platform_settings_updated_at ON platform_settings;
 CREATE TRIGGER trg_platform_settings_updated_at BEFORE UPDATE ON platform_settings
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_remote_access_states_updated_at ON remote_access_states;
+CREATE TRIGGER trg_remote_access_states_updated_at BEFORE UPDATE ON remote_access_states
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 DROP TRIGGER IF EXISTS trg_support_tickets_updated_at ON support_tickets;

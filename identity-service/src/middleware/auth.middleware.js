@@ -18,8 +18,15 @@ function verifyRequest(req) {
       actorType: payload.actor_type || 'user',
       role: payload.role || null,
       storeId: payload.store_id || null,
+      branchId: payload.branch_id || null,
       email: payload.email || null,
       fullName: payload.full_name || null,
+      adminRole: payload.admin_role || null,
+      permissions: payload.permissions || null,
+      tokenVersion: payload.tv ?? 0,
+      impersonating: Boolean(payload.impersonating),
+      impersonatorId: payload.impersonator_id || null,
+      impersonatorEmail: payload.impersonator_email || null,
       isService: false,
     };
   }

@@ -1,6 +1,6 @@
 services:
   # =========================================================================
-  # 1. PostgreSQL 16 (7 isolated service databases initialized by init-db.sh)
+  # 1. PostgreSQL 16 (8 isolated service databases initialized by init-db.sh)
   # =========================================================================
   db:
     image: postgres:16-alpine
@@ -21,6 +21,7 @@ services:
       - ./procurement-service/database/schema.sql:/schemas/procurement-service-schema.sql:ro
       - ./payment-service/database/schema.sql:/schemas/payment-service-schema.sql:ro
       - ./platform-service/database/schema.sql:/schemas/platform-service-schema.sql:ro
+      - ./epos-service/database/schema.sql:/schemas/epos-service-schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cravemart} -d postgres"]
       interval: 5s
@@ -59,6 +60,8 @@ services:
       PROCUREMENT_SERVICE_URL: http://procurement-service:3005
       PAYMENT_SERVICE_URL: http://payment-service:3006
       PLATFORM_SERVICE_URL: http://platform-service:3007
+      EPOS_SERVICE_URL: http://epos-service:3009
+      REPORTING_SERVICE_URL: http://reporting-service:3010
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/health || exit 1"]
       interval: 10s
@@ -247,7 +250,65 @@ services:
       - cravemart-network
 
   # =========================================================================
-  # 10. Central API Gateway (Port 3000) - Bound to localhost behind reverse proxy
+  # 10. EPOS Service (Port 3009) - Internal only
+  # =========================================================================
+  epos-service:
+    build:
+      context: ./epos-service
+      dockerfile: Dockerfile
+    container_name: cravemart-epos
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      DB_NAME: ${EPOS_DB_NAME:-cravemart_epos}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3009/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 11. Reporting Service (Port 3010) - Internal stateless aggregator
+  # =========================================================================
+  reporting-service:
+    build:
+      context: ./reporting-service
+      dockerfile: Dockerfile
+    container_name: cravemart-reporting
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?INTERNAL_API_KEY must be set in .env}
+      CORS_ORIGIN: ${CORS_ORIGIN:?CORS_ORIGIN must be set in .env}
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      CATALOG_SERVICE_URL: http://catalog-service:3002
+      ORDER_SERVICE_URL: http://order-service:3004
+      EPOS_SERVICE_URL: http://epos-service:3009
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3010/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      identity-service:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      epos-service:
+        condition: service_healthy
+    networks:
+      - cravemart-network
+
+  # =========================================================================
+  # 12. Central API Gateway (Port 3000) - Bound to localhost behind reverse proxy
   # =========================================================================
   api-gateway:
     build:
@@ -272,6 +333,8 @@ services:
       PAYMENT_SERVICE_URL: http://payment-service:3006
       PLATFORM_SERVICE_URL: http://platform-service:3007
       MEDIA_SERVICE_URL: http://media-service:3008
+      EPOS_SERVICE_URL: http://epos-service:3009
+      REPORTING_SERVICE_URL: http://reporting-service:3010
       SERVE_UPLOADS_LOCALLY: ${SERVE_UPLOADS_LOCALLY:-true}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health || exit 1"]
@@ -294,6 +357,10 @@ services:
       platform-service:
         condition: service_healthy
       media-service:
+        condition: service_healthy
+      epos-service:
+        condition: service_healthy
+      reporting-service:
         condition: service_healthy
     networks:
       - cravemart-network

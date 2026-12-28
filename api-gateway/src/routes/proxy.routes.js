@@ -5,7 +5,16 @@ const config = require('../config/config');
 const ROUTE_TABLE = [
   {
     name: 'identity',
-    prefixes: ['/api/auth', '/api/users', '/api/customers', '/api/riders', '/api/stores'],
+    prefixes: [
+      '/api/auth',
+      '/api/users',
+      '/api/customers',
+      '/api/riders',
+      '/api/stores',
+      '/api/branches',
+      '/api/rider-requests',
+      '/api/integrations',
+    ],
   },
   {
     name: 'catalog',
@@ -44,6 +53,14 @@ const ROUTE_TABLE = [
     name: 'media',
     prefixes: ['/api/media'],
   },
+  {
+    name: 'epos',
+    prefixes: ['/api/epos', '/api/sync'],
+  },
+  {
+    name: 'reporting',
+    prefixes: ['/api/reports'],
+  },
 ];
 
 const IDENTITY_HEADERS = [
@@ -51,6 +68,8 @@ const IDENTITY_HEADERS = [
   'x-actor-type',
   'x-user-role',
   'x-store-id',
+  'x-branch-id',
+  'x-impersonating',
   'x-request-id',
 ];
 
@@ -74,6 +93,8 @@ function createServiceProxy(serviceName, target, prefix) {
           proxyReq.setHeader('x-actor-type', req.auth.actorType);
           if (req.auth.role) proxyReq.setHeader('x-user-role', req.auth.role);
           if (req.auth.storeId) proxyReq.setHeader('x-store-id', req.auth.storeId);
+          if (req.auth.branchId) proxyReq.setHeader('x-branch-id', req.auth.branchId);
+          if (req.auth.impersonating) proxyReq.setHeader('x-impersonating', 'true');
         }
         if (req.requestId) proxyReq.setHeader('x-request-id', req.requestId);
       },

@@ -1,11 +1,11 @@
 const db = require('../config/db');
 
 const USER_COLUMNS = `
-  id, store_id, full_name, email, phone, role, status,
-  last_login_at, created_at, updated_at
+  id, store_id, branch_id, full_name, email, phone, role, admin_role, permissions,
+  status, token_version, mfa_enabled, last_login_at, created_at, updated_at
 `;
 
-const UPDATABLE = ['full_name', 'phone', 'role', 'status', 'store_id'];
+const UPDATABLE = ['full_name', 'phone', 'role', 'admin_role', 'permissions', 'status', 'store_id', 'branch_id'];
 
 function runner(client) {
   return client || db;
@@ -17,13 +17,16 @@ async function findById(id, client) {
 }
 
 async function findByIdWithPassword(id, client) {
-  const { rows } = await runner(client).query(`SELECT ${USER_COLUMNS}, password_hash FROM users WHERE id = $1`, [id]);
+  const { rows } = await runner(client).query(
+    `SELECT ${USER_COLUMNS}, password_hash, mfa_secret, mfa_backup_codes FROM users WHERE id = $1`,
+    [id]
+  );
   return rows[0] || null;
 }
 
 async function findByEmailWithPassword(email, client) {
   const { rows } = await runner(client).query(
-    `SELECT ${USER_COLUMNS}, password_hash FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+    `SELECT ${USER_COLUMNS}, password_hash, mfa_secret, mfa_backup_codes FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
     [String(email || '').trim()]
   );
   return rows[0] || null;
@@ -39,16 +42,19 @@ async function emailInUse(email, excludeId = null, client) {
 
 async function create(data, client) {
   const { rows } = await runner(client).query(
-    `INSERT INTO users (store_id, full_name, email, phone, password_hash, role, status)
-     VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'active'))
+    `INSERT INTO users (store_id, branch_id, full_name, email, phone, password_hash, role, admin_role, permissions, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, COALESCE($10, 'active'))
      RETURNING ${USER_COLUMNS}`,
     [
       data.store_id ?? null,
+      data.branch_id ?? null,
       data.full_name,
       String(data.email).trim().toLowerCase(),
       data.phone ?? null,
       data.password_hash,
       data.role,
+      data.admin_role ?? null,
+      data.permissions !== undefined && data.permissions !== null ? JSON.stringify(data.permissions) : null,
       data.status ?? null,
     ]
   );
@@ -60,8 +66,13 @@ async function update(id, patch, client) {
   const params = [];
   for (const key of UPDATABLE) {
     if (patch[key] !== undefined) {
-      params.push(patch[key]);
-      sets.push(`${key} = $${params.length}`);
+      if (key === 'permissions') {
+        params.push(patch[key] === null ? null : JSON.stringify(patch[key]));
+        sets.push(`permissions = $${params.length}::jsonb`);
+      } else {
+        params.push(patch[key]);
+        sets.push(`${key} = $${params.length}`);
+      }
     }
   }
   if (sets.length === 0) return findById(id, client);
@@ -75,22 +86,30 @@ async function update(id, patch, client) {
 
 async function updatePassword(id, passwordHash, client) {
   const { rows } = await runner(client).query(
-    `UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING ${USER_COLUMNS}`,
+    `UPDATE users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 RETURNING ${USER_COLUMNS}`,
     [id, passwordHash]
   );
   return rows[0] || null;
+}
+
+async function bumpTokenVersion(id, client) {
+  await runner(client).query('UPDATE users SET token_version = token_version + 1 WHERE id = $1', [id]);
 }
 
 async function updateLastLogin(id, client) {
   await runner(client).query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [id]);
 }
 
-async function list({ storeId, search, role, status, limit, offset }) {
+async function list({ storeId, branchId, search, role, status, limit, offset }) {
   const where = [];
   const params = [];
   if (storeId) {
     params.push(storeId);
     where.push(`store_id = $${params.length}`);
+  }
+  if (branchId) {
+    params.push(branchId);
+    where.push(`branch_id = $${params.length}`);
   }
   if (role) {
     params.push(role);
@@ -123,6 +142,7 @@ module.exports = {
   create,
   update,
   updatePassword,
+  bumpTokenVersion,
   updateLastLogin,
   list,
 };

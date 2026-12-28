@@ -1,8 +1,8 @@
 const jwt = require('jsonwebtoken');
 const config = require('../config/config');
 
-function signAccessToken(claims) {
-  return jwt.sign(claims, config.jwt.secret, { expiresIn: config.jwt.accessExpiresIn });
+function signAccessToken(claims, options = {}) {
+  return jwt.sign(claims, config.jwt.secret, { expiresIn: options.expiresIn || config.jwt.accessExpiresIn });
 }
 
 function verifyAccessToken(token) {

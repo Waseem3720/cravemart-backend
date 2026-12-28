@@ -8,7 +8,10 @@ const tokenModel = require('../models/token.model');
 const storeService = require('./store.service');
 const tokenService = require('./token.service');
 const platformClient = require('./platform.client');
+const securityAuditModel = require('../models/security-audit.model');
+const { signAccessToken, verifyAccessToken, expiresInSeconds } = require('../utils/jwt');
 const { normalizeEmail, normalizePhone, isUuid } = require('../utils/normalize');
+const { parsePagination, paginated } = require('../utils/pagination');
 const { storeSummary, actorView } = require('../utils/views');
 const HttpError = require('../utils/http-error');
 
@@ -30,7 +33,7 @@ async function registerStore(payload, meta) {
   return tokenService.issueTokens('user', owner, store, meta);
 }
 
-async function loginUser({ email, password }, meta) {
+async function loginUser({ email, password, scope }, meta) {
   const user = await userModel.findByEmailWithPassword(normalizeEmail(email));
   const matches = await bcrypt.compare(
     String(password || ''),
@@ -42,11 +45,39 @@ async function loginUser({ email, password }, meta) {
   if (user.status !== 'active') {
     throw new HttpError(403, 'ACCOUNT_INACTIVE', 'This account is not active.');
   }
+  if (scope === 'branch' && !user.branch_id) {
+    throw new HttpError(403, 'NOT_BRANCH_ACCOUNT', 'This login is not assigned to a branch. Use Store Admin login.');
+  }
+  if (scope === 'store' && user.role === 'platform_admin') {
+    throw new HttpError(403, 'WRONG_PORTAL', 'Use the Platform Admin tab to sign in with this account.');
+  }
 
   let store = null;
   if (user.store_id) {
     store = await storeModel.findById(user.store_id);
     tokenService.assertStoreUsable(store);
+  }
+
+  if (user.mfa_enabled && user.mfa_secret) {
+    const mfaToken = signAccessToken(
+      {
+        sub: user.id,
+        actor_type: 'user',
+        purpose: 'mfa_challenge',
+        tv: user.token_version ?? 0,
+      },
+      { expiresIn: '5m' }
+    );
+    return {
+      mfa_required: true,
+      mfa_token: mfaToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        full_name: user.full_name,
+        role: user.role,
+      },
+    };
   }
 
   await userModel.updateLastLogin(user.id);
@@ -63,8 +94,26 @@ async function logout(refreshToken) {
 }
 
 async function getSession(auth) {
+  if (auth.impersonating && auth.storeId) {
+    const store = await storeModel.findById(auth.storeId);
+    if (!store) throw HttpError.unauthorized('Impersonated store not found.');
+    return {
+      actor_type: 'user',
+      impersonating: true,
+      user: {
+        id: auth.id,
+        email: auth.email,
+        full_name: auth.fullName,
+        role: 'store_owner',
+        store_id: store.id,
+        impersonating: true,
+        impersonator_id: auth.impersonatorId,
+      },
+      store: storeSummary(store),
+    };
+  }
   const { actor, store } = await tokenService.resolveActor(auth.actorType, auth.id);
-  return { actor_type: auth.actorType, user: actorView(actor), store: storeSummary(store) };
+  return { actor_type: auth.actorType, impersonating: false, user: actorView(actor), store: storeSummary(store) };
 }
 
 // Updates the signed-in user's own profile and optional password.
@@ -335,6 +384,127 @@ async function resetCustomerPassword(payload) {
   return { reset: true };
 }
 
+// Impersonation: platform_admin signs into a store as its owner with a signed restore_token proof.
+async function impersonateStore(auth, storeId, meta = {}) {
+  if (auth.role !== 'platform_admin' || auth.impersonating) {
+    throw HttpError.forbidden('Only a non-impersonating platform admin can impersonate a store.');
+  }
+  if (!storeId || !isUuid(storeId)) throw HttpError.badRequest('store_id must be a valid id.');
+  const store = await storeModel.findById(storeId);
+  if (!store) throw HttpError.notFound('Store not found.');
+  const admin = await userModel.findById(auth.id);
+  if (!admin || admin.status !== 'active') throw HttpError.unauthorized('Admin account not active.');
+
+  const restoreToken = signAccessToken({
+    sub: admin.id,
+    actor_type: 'user',
+    role: 'platform_admin',
+    email: admin.email,
+    full_name: admin.full_name,
+    admin_role: admin.admin_role || 'owner',
+    permissions: admin.permissions ?? 'ALL',
+    tv: admin.token_version ?? 0,
+    purpose: 'impersonation_restore',
+  });
+
+  const impersonationToken = signAccessToken({
+    sub: admin.id,
+    actor_type: 'user',
+    role: 'store_owner',
+    store_id: store.id,
+    branch_id: null,
+    email: admin.email,
+    full_name: admin.full_name,
+    tv: admin.token_version ?? 0,
+    impersonating: true,
+    impersonator_id: admin.id,
+    impersonator_email: admin.email,
+    store_name: store.name,
+  });
+
+  await securityAuditModel.log({
+    storeId: store.id,
+    actorId: admin.id,
+    actorRole: 'platform_admin',
+    actorEmail: admin.email,
+    event: 'impersonation.start',
+    subject: store.slug,
+    detail: { store_name: store.name },
+    ip: meta.ip,
+  });
+
+  return {
+    access_token: impersonationToken,
+    restore_token: restoreToken,
+    token_type: 'Bearer',
+    expires_in: expiresInSeconds(),
+    impersonating: true,
+    user: {
+      id: admin.id,
+      email: admin.email,
+      full_name: admin.full_name,
+      role: 'store_owner',
+      store_id: store.id,
+      impersonating: true,
+      impersonator_id: admin.id,
+    },
+    store: storeSummary(store),
+  };
+}
+
+async function endImpersonation(auth, restoreToken, meta = {}) {
+  if (!restoreToken || typeof restoreToken !== 'string') {
+    throw HttpError.badRequest('restore_token is required to end impersonation.');
+  }
+  let decoded;
+  try {
+    decoded = verifyAccessToken(restoreToken);
+  } catch {
+    throw HttpError.unauthorized('Restore token is invalid or expired.');
+  }
+  if (
+    decoded.purpose !== 'impersonation_restore' ||
+    decoded.role !== 'platform_admin' ||
+    (auth.impersonatorId && decoded.sub !== auth.impersonatorId)
+  ) {
+    throw HttpError.forbidden('Restore token does not match the impersonating admin.');
+  }
+  const admin = await userModel.findById(decoded.sub);
+  if (!admin || admin.status !== 'active' || admin.role !== 'platform_admin') {
+    throw HttpError.unauthorized('Admin account is no longer active.');
+  }
+  if ((admin.token_version ?? 0) !== (decoded.tv ?? 0)) {
+    throw HttpError.unauthorized('Admin session has been invalidated. Sign in again.');
+  }
+
+  await securityAuditModel.log({
+    storeId: auth.storeId || null,
+    actorId: admin.id,
+    actorRole: 'platform_admin',
+    actorEmail: admin.email,
+    event: 'impersonation.end',
+    subject: auth.storeId || null,
+    ip: meta.ip,
+  });
+
+  return tokenService.issueTokens('user', admin, null, meta);
+}
+
+async function listSecurityAudit(auth, query = {}) {
+  const { page, limit, offset } = parsePagination(query);
+  const storeId = auth.role === 'platform_admin' || auth.isService ? query.store_id || null : auth.storeId;
+  if (auth.role !== 'platform_admin' && !auth.isService && auth.role !== 'store_owner') {
+    throw HttpError.forbidden('Only a platform admin or store owner can view security audit logs.');
+  }
+  const { rows, total } = await securityAuditModel.list({
+    storeId,
+    event: query.event || undefined,
+    limit,
+    offset,
+  });
+  return paginated(rows, total, page, limit);
+}
+
 module.exports = {
   requestMeta,
   registerStore,
@@ -351,4 +521,7 @@ module.exports = {
   verifyCustomerOtp,
   forgotCustomerPassword,
   resetCustomerPassword,
+  impersonateStore,
+  endImpersonation,
+  listSecurityAudit,
 };

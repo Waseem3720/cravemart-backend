@@ -153,12 +153,22 @@ async function placeOrder(auth, payload = {}) {
       if (orderType === 'delivery' && zone) {
         deliveryFeePence = zoneService.deliveryFeeFor(zone, subtotalPence);
       }
-      const totalPence = Math.max(0, subtotalPence - discountPence + deliveryFeePence);
+      const tipPence = Math.max(0, intOr(payload.tip_pence, 0));
+      const totalPence = Math.max(0, subtotalPence - discountPence + deliveryFeePence + tipPence);
+
+      const branchId = isUuid(payload.branch_id) ? payload.branch_id : (isUuid(auth.branchId) ? auth.branchId : null);
+      const tillId = isUuid(payload.till_id) ? payload.till_id : null;
+      const source = ['online', 'epos', 'app', 'admin'].includes(payload.source) ? payload.source : 'online';
+      const clientId = cleanText(payload.client_id, 120);
 
       const order = await orderModel.createOrder(
         {
           id: orderId,
           store_id: storeId,
+          branch_id: branchId,
+          till_id: tillId,
+          source,
+          client_id: clientId,
           order_number: orderNumber,
           customer_id: customerId,
           customer_name: cleanText(payload.customer_name, 120) || cleanText(fullName, 120) || 'Customer',
@@ -172,6 +182,7 @@ async function placeOrder(auth, payload = {}) {
           discount_pence: discountPence,
           delivery_fee_pence: deliveryFeePence,
           tax_pence: taxPence,
+          tip_pence: tipPence,
           total_pence: totalPence,
           coupon_code: coupon ? coupon.code : null,
           zone_id: zone ? zone.id : null,

@@ -109,11 +109,14 @@ async function createUser(auth, payload) {
 
   return userModel.create({
     store_id: storeId,
+    branch_id: role === 'platform_admin' ? null : (payload.branch_id || null),
     full_name: String(payload.full_name).trim(),
     email,
     phone,
     password_hash: passwordHash,
     role,
+    admin_role: role === 'platform_admin' ? (payload.admin_role || 'owner') : null,
+    permissions: role === 'platform_admin' ? (payload.permissions !== undefined ? payload.permissions : 'ALL') : null,
     status: 'active',
   });
 }
@@ -170,8 +173,17 @@ async function updateUser(auth, id, payload) {
     statusChanged = true;
   }
 
+  if (isAdminCaller(auth)) {
+    if (payload.admin_role !== undefined) patch.admin_role = payload.admin_role;
+    if (payload.permissions !== undefined) patch.permissions = payload.permissions;
+    if (payload.branch_id !== undefined) patch.branch_id = payload.branch_id || null;
+  } else if (payload.branch_id !== undefined) {
+    patch.branch_id = payload.branch_id || null;
+  }
+
   const updated = await userModel.update(target.id, patch);
   if (roleChanged || (statusChanged && updated.status !== 'active')) {
+    await userModel.bumpTokenVersion(target.id);
     await tokenService.revokeAllForActor('user', target.id);
   }
   return updated;
@@ -185,6 +197,7 @@ async function setUserStatus(auth, id, status) {
   }
   const updated = await userModel.update(target.id, { status });
   if (status !== 'active') {
+    await userModel.bumpTokenVersion(target.id);
     await tokenService.revokeAllForActor('user', target.id);
   }
   return updated;

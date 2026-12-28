@@ -164,6 +164,32 @@ CREATE TABLE IF NOT EXISTS banners (
 CREATE INDEX IF NOT EXISTS idx_banners_store ON banners (store_id, is_active);
 
 -- ---------------------------------------------------------------------------
+-- branch overrides (per-branch pricing and availability)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS branch_product_overrides (
+  store_id UUID NOT NULL,
+  branch_id UUID NOT NULL,
+  product_id UUID NOT NULL REFERENCES products (id) ON DELETE CASCADE,
+  price_pence INTEGER CHECK (price_pence >= 0),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (branch_id, product_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_branch_product_overrides_store ON branch_product_overrides (store_id, branch_id);
+
+CREATE TABLE IF NOT EXISTS branch_category_overrides (
+  store_id UUID NOT NULL,
+  branch_id UUID NOT NULL,
+  category_id UUID NOT NULL REFERENCES categories (id) ON DELETE CASCADE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (branch_id, category_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_branch_category_overrides_store ON branch_category_overrides (store_id, branch_id);
+
+-- ---------------------------------------------------------------------------
 -- updated_at triggers
 -- ---------------------------------------------------------------------------
 DROP TRIGGER IF EXISTS trg_categories_updated_at ON categories;

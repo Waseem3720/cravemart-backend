@@ -4,12 +4,14 @@ function runner(client) {
   return client || db;
 }
 
-const SUB_FIELDS = `s.id, s.store_id, s.plan_id, s.status, s.billing_cycle, s.trial_ends_at,
-  s.current_period_start, s.current_period_end, s.cancelled_at,
+const SUB_FIELDS = `s.id, s.store_id, s.plan_id, s.status, s.billing_cycle,
+  s.auto_renew, s.payment_method, s.dunning_attempts, s.last_payment_error, s.last_attempt_at,
+  s.trial_ends_at, s.current_period_start, s.current_period_end, s.cancelled_at,
   s.stripe_customer_id, s.stripe_subscription_id, s.stripe_checkout_session_id,
   s.stripe_environment, s.cancel_at_period_end,
   s.created_at, s.updated_at,
-  p.code AS plan_code, p.name AS plan_name, p.monthly_price_pence, p.yearly_price_pence`;
+  p.code AS plan_code, p.name AS plan_name, p.monthly_price_pence, p.yearly_price_pence,
+  p.trial_days, p.is_popular, p.commission_bps, p.max_branches, p.max_terminals`;
 
 const SUB_FROM = 'FROM subscriptions s JOIN plans p ON p.id = s.plan_id';
 
@@ -98,15 +100,24 @@ async function findLatestCustomerIdForStore(storeId, environment, client) {
 async function create(data, client) {
   const { rows } = await runner(client).query(
     `INSERT INTO subscriptions
-       (store_id, plan_id, status, billing_cycle, trial_ends_at, current_period_start, current_period_end,
-        stripe_customer_id, stripe_subscription_id, stripe_checkout_session_id, stripe_environment, cancel_at_period_end)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       (store_id, plan_id, status, billing_cycle, auto_renew, payment_method,
+        dunning_attempts, last_payment_error, last_attempt_at,
+        trial_ends_at, current_period_start, current_period_end,
+        stripe_customer_id, stripe_subscription_id, stripe_checkout_session_id,
+        stripe_environment, cancel_at_period_end)
+     VALUES ($1,$2,$3,$4,COALESCE($5,TRUE),COALESCE($6,'stripe'),COALESCE($7,0),$8,$9,
+             $10,$11,$12,$13,$14,$15,$16,$17)
      RETURNING *`,
     [
       data.store_id,
       data.plan_id,
       data.status,
       data.billing_cycle,
+      data.auto_renew ?? true,
+      data.payment_method ?? 'stripe',
+      data.dunning_attempts ?? 0,
+      data.last_payment_error ?? null,
+      data.last_attempt_at ?? null,
       data.trial_ends_at ?? null,
       data.current_period_start,
       data.current_period_end,
@@ -124,6 +135,11 @@ const UPDATABLE = [
   'plan_id',
   'status',
   'billing_cycle',
+  'auto_renew',
+  'payment_method',
+  'dunning_attempts',
+  'last_payment_error',
+  'last_attempt_at',
   'trial_ends_at',
   'current_period_start',
   'current_period_end',

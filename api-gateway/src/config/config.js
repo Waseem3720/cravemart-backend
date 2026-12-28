@@ -29,6 +29,8 @@ const config = {
     payment: process.env.PAYMENT_SERVICE_URL || 'http://localhost:3006',
     platform: process.env.PLATFORM_SERVICE_URL || 'http://localhost:3007',
     media: process.env.MEDIA_SERVICE_URL || 'http://localhost:3008',
+    epos: process.env.EPOS_SERVICE_URL || 'http://localhost:3009',
+    reporting: process.env.REPORTING_SERVICE_URL || 'http://localhost:3010',
   },
 };
 

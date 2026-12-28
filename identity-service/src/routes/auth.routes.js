@@ -1,7 +1,8 @@
 const express = require('express');
 const ctrl = require('../controllers/auth.controller');
+const mfaRoutes = require('./mfa.routes');
 const v = require('../validators');
-const { requireAuth, requireActor } = require('../middleware/auth.middleware');
+const { requireAuth, requireActor, requireRole } = require('../middleware/auth.middleware');
 
 const router = express.Router();
 
@@ -41,5 +42,12 @@ router.post('/customer/reset-password', v.authResetPasswordRules, ctrl.resetPass
 // ---------- Rider auth (rider app) ----------
 
 router.post('/rider/login', v.riderLoginRules, ctrl.loginRider);
+
+// ---------- Impersonation & Security Audit ----------
+
+router.post('/impersonate', requireAuth, requireRole('platform_admin'), ctrl.impersonateStore);
+router.post('/end-impersonate', requireAuth, ctrl.endImpersonation);
+router.get('/security-audit', requireAuth, ctrl.listSecurityAudit);
+router.use('/mfa', mfaRoutes);
 
 module.exports = router;

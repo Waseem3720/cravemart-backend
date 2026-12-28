@@ -102,6 +102,7 @@ async function createSubscription(auth, payload = {}) {
           plan_id: plan.id,
           status,
           billing_cycle: cycle,
+          auto_renew: payload.auto_renew !== undefined ? (payload.auto_renew === true || payload.auto_renew === 'true') : true,
           trial_ends_at: trialEnds ?? null,
           current_period_start: start,
           current_period_end: end,
@@ -151,6 +152,9 @@ async function updateSubscription(auth, id, payload = {}) {
       throw HttpError.badRequest('billing_cycle must be monthly or yearly.');
     }
     patch.billing_cycle = payload.billing_cycle;
+  }
+  if (payload.auto_renew !== undefined) {
+    patch.auto_renew = payload.auto_renew === true || payload.auto_renew === 'true';
   }
   if (payload.trial_ends_at !== undefined) patch.trial_ends_at = parseDate(payload.trial_ends_at, 'trial_ends_at');
   if (payload.current_period_start !== undefined) {

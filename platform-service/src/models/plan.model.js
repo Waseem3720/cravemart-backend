@@ -44,19 +44,28 @@ async function findByCode(code, client) {
 async function create(data, client) {
   const { rows } = await runner(client).query(
     `INSERT INTO plans
-       (code, name, description, monthly_price_pence, yearly_price_pence,
-        max_products, max_users, max_riders, features, is_active, sort_order)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)
+       (code, name, plan_type, description, monthly_price_pence, yearly_price_pence,
+        trial_days, is_popular, commission_bps,
+        max_products, max_users, max_riders, max_branches, max_terminals,
+        features, is_active, sort_order)
+     VALUES ($1,$2,COALESCE($3,'store'),$4,$5,$6,COALESCE($7,14),COALESCE($8,FALSE),COALESCE($9,0),
+             $10,$11,$12,COALESCE($13,1),COALESCE($14,1),$15::jsonb,$16,$17)
      RETURNING *`,
     [
       data.code,
       data.name,
+      data.plan_type ?? null,
       data.description ?? null,
       data.monthly_price_pence,
       data.yearly_price_pence,
+      data.trial_days ?? 14,
+      Boolean(data.is_popular),
+      data.commission_bps ?? 0,
       data.max_products ?? null,
       data.max_users ?? null,
       data.max_riders ?? null,
+      data.max_branches ?? 1,
+      data.max_terminals ?? 1,
       JSON.stringify(data.features || []),
       data.is_active !== false,
       data.sort_order ?? 0,
@@ -68,12 +77,18 @@ async function create(data, client) {
 const UPDATABLE = [
   'code',
   'name',
+  'plan_type',
   'description',
   'monthly_price_pence',
   'yearly_price_pence',
+  'trial_days',
+  'is_popular',
+  'commission_bps',
   'max_products',
   'max_users',
   'max_riders',
+  'max_branches',
+  'max_terminals',
   'is_active',
   'sort_order',
 ];

@@ -83,3 +83,21 @@ exports.loginRider = asyncHandler(async (req, res) => {
   const data = await riderService.loginRider(req.body, meta(req));
   return ok(res, data);
 });
+
+// ---------- Impersonation & Security Audit ----------
+
+exports.impersonateStore = asyncHandler(async (req, res) => {
+  const data = await authService.impersonateStore(req.auth, req.body.store_id, meta(req));
+  return ok(res, data);
+});
+
+exports.endImpersonation = asyncHandler(async (req, res) => {
+  const restoreToken = req.body?.restore_token || req.headers['x-restore-token'];
+  const data = await authService.endImpersonation(req.auth, restoreToken, meta(req));
+  return ok(res, data);
+});
+
+exports.listSecurityAudit = asyncHandler(async (req, res) => {
+  const data = await authService.listSecurityAudit(req.auth, req.query);
+  return ok(res, data);
+});

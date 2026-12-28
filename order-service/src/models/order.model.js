@@ -1,10 +1,11 @@
 const db = require('../config/db');
 
-const ORDER_FIELDS = `o.id, o.store_id, o.order_number, o.customer_id, o.customer_name, o.customer_email,
-  o.customer_phone, o.order_type, o.status, o.payment_status, o.payment_method, o.subtotal_pence,
-  o.discount_pence, o.delivery_fee_pence, o.tax_pence, o.total_pence, o.coupon_code, o.zone_id,
-  o.address_line1, o.address_line2, o.city, o.postcode, o.latitude, o.longitude, o.customer_note,
-  o.scheduled_at, o.cancel_reason, o.confirmed_at, o.ready_at, o.out_for_delivery_at, o.delivered_at,
+const ORDER_FIELDS = `o.id, o.store_id, o.branch_id, o.till_id, o.source, o.client_id, o.order_number,
+  o.customer_id, o.customer_name, o.customer_email, o.customer_phone, o.order_type, o.status,
+  o.payment_status, o.payment_method, o.subtotal_pence, o.discount_pence, o.delivery_fee_pence,
+  o.tax_pence, o.tip_pence, o.total_pence, o.coupon_code, o.zone_id, o.address_line1,
+  o.address_line2, o.city, o.postcode, o.latitude, o.longitude, o.customer_note, o.scheduled_at,
+  o.cancel_reason, o.confirmed_at, o.ready_at, o.out_for_delivery_at, o.delivered_at,
   o.cancelled_at, o.created_at, o.updated_at`;
 
 function runner(client) {
@@ -54,16 +55,21 @@ async function findByIdForCustomer(id, storeId, customerId, client) {
 async function createOrder(data, client) {
   const { rows } = await runner(client).query(
     `INSERT INTO orders (
-       id, store_id, order_number, customer_id, customer_name, customer_email, customer_phone,
+       id, store_id, branch_id, till_id, source, client_id, order_number,
+       customer_id, customer_name, customer_email, customer_phone,
        order_type, status, payment_status, payment_method,
-       subtotal_pence, discount_pence, delivery_fee_pence, tax_pence, total_pence,
+       subtotal_pence, discount_pence, delivery_fee_pence, tax_pence, tip_pence, total_pence,
        coupon_code, zone_id, address_line1, address_line2, city, postcode, latitude, longitude,
        customer_note, scheduled_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
+     ) VALUES ($1,$2,$3,$4,COALESCE($5,'online'),$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,COALESCE($20,0),$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
      RETURNING *`,
     [
       data.id,
       data.store_id,
+      data.branch_id ?? null,
+      data.till_id ?? null,
+      data.source ?? 'online',
+      data.client_id ?? null,
       data.order_number,
       data.customer_id ?? null,
       data.customer_name,
@@ -77,6 +83,7 @@ async function createOrder(data, client) {
       data.discount_pence,
       data.delivery_fee_pence,
       data.tax_pence,
+      data.tip_pence ?? 0,
       data.total_pence,
       data.coupon_code ?? null,
       data.zone_id ?? null,

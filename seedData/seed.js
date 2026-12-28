@@ -26,6 +26,7 @@
  * double-counting inventory movements.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -43,6 +44,7 @@ const SERVICE_DIRS = [
   'procurement-service',
   'payment-service',
   'platform-service',
+  'epos-service',
 ];
 
 function loadFromServices(pkgName) {
@@ -110,6 +112,10 @@ const SERVICES = {
   platform: {
     dbName: process.env.PLATFORM_DB_NAME || 'cravemart_platform',
     schemaPath: path.join(PROJECT_ROOT, 'platform-service', 'database', 'schema.sql'),
+  },
+  epos: {
+    dbName: process.env.EPOS_DB_NAME || 'cravemart_epos',
+    schemaPath: path.join(PROJECT_ROOT, 'epos-service', 'database', 'schema.sql'),
   },
 };
 
@@ -436,17 +442,24 @@ async function seedIdentity(client, hashes) {
   ];
 
   for (const s of stores) {
+    const apiKey = `cm_live_${crypto.createHash('sha256').update(`seed:${s.slug}`).digest('hex').slice(0, 48)}`;
     await client.query(
       `INSERT INTO stores
          (id, name, slug, legal_name, email, phone, address_line1, address_line2,
-          city, postcode, country, currency, timezone, logo_url, status, settings)
-       SELECT $1, $2, $3, $4, LOWER($5), $6, $7, $8, $9, $10, 'GB', $11, 'Europe/London', NULL, $12, $13::jsonb
+          city, postcode, country, currency, timezone, logo_url, status, api_key, api_key_status, api_key_rotated_at, settings)
+       SELECT $1, $2, $3, $4, LOWER($5), $6, $7, $8, $9, $10, 'GB', $11, 'Europe/London', NULL, $12, $13, 'active', NOW(), $14::jsonb
        WHERE NOT EXISTS (SELECT 1 FROM stores WHERE id = $1 OR slug = $3)`,
       [
         s.id, s.name, s.slug, s.legal_name, s.email, s.phone,
         s.address_line1, s.address_line2, s.city, s.postcode,
-        CURRENCY, s.status, jsonb(s.settings),
+        CURRENCY, s.status, apiKey, jsonb(s.settings),
       ]
+    );
+    await client.query(
+      `INSERT INTO branches (store_id, name, code, branch_type, email, phone, address_line1, address_line2, city, postcode, is_default, status)
+       SELECT $1, $2, 'MAIN', 'store', LOWER($3), $4, $5, $6, $7, $8, TRUE, 'active'
+       WHERE NOT EXISTS (SELECT 1 FROM branches WHERE store_id = $1 AND is_default = TRUE)`,
+      [s.id, `${s.name} (Main)`, s.email, s.phone, s.address_line1, s.address_line2, s.city, s.postcode]
     );
   }
 
@@ -464,8 +477,11 @@ async function seedIdentity(client, hashes) {
   for (const u of users) {
     await client.query(
       `INSERT INTO users
-         (id, store_id, full_name, email, phone, password_hash, role, status)
-       SELECT $1, $2, $3, LOWER($4), $5, $6, $7, 'active'
+         (id, store_id, full_name, email, phone, password_hash, role, admin_role, permissions, status)
+       SELECT $1, $2, $3, LOWER($4), $5, $6, $7,
+              CASE WHEN $7 = 'platform_admin' THEN 'owner' ELSE NULL END,
+              CASE WHEN $7 = 'platform_admin' THEN '"ALL"'::jsonb ELSE NULL END,
+              'active'
        WHERE NOT EXISTS (SELECT 1 FROM users WHERE id = $1 OR LOWER(email) = LOWER($4))`,
       [u.id, u.store_id, u.full_name, u.email, u.phone, u.hash, u.role]
     );
@@ -1867,6 +1883,41 @@ async function seedPlatform(client) {
   }
 }
 
+async function seedEpos(client) {
+  const till1Id = 'ee111111-1111-4111-8111-111111111101';
+  const till2Id = 'ee111111-1111-4111-8111-111111111102';
+  const staffMgrId = 'ee222222-2222-4222-8222-222222222201';
+  const staffCashId = 'ee222222-2222-4222-8222-222222222202';
+
+  const tills = [
+    { id: till1Id, name: 'Till 1 — Main Counter', code: 'TILL-01' },
+    { id: till2Id, name: 'Till 2 — Express Lane', code: 'TILL-02' },
+  ];
+  for (const t of tills) {
+    await client.query(
+      `INSERT INTO epos_tills (id, store_id, name, device_code, status, settings)
+       VALUES ($1, $2, $3, $4, 'active', '{}'::jsonb)
+       ON CONFLICT (id) DO NOTHING`,
+      [t.id, IDs.storeFreshMart, t.name, t.code]
+    );
+  }
+
+  const mgrPinHash = await hashPassword('2468');
+  const cashPinHash = await hashPassword('5831');
+  const staffRows = [
+    { id: staffMgrId, full_name: 'Fresh Mart Manager', pin_hash: mgrPinHash, role: 'manager', can_approve: true, till_id: till1Id },
+    { id: staffCashId, full_name: 'Front Till', pin_hash: cashPinHash, role: 'cashier', can_approve: false, till_id: till1Id },
+  ];
+  for (const st of staffRows) {
+    await client.query(
+      `INSERT INTO till_staff (id, store_id, till_id, full_name, pin_hash, role, can_approve, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'active')
+       ON CONFLICT (id) DO NOTHING`,
+      [st.id, IDs.storeFreshMart, st.till_id, st.full_name, st.pin_hash, st.role, st.can_approve]
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Main entry point
 // ---------------------------------------------------------------------------
@@ -1914,8 +1965,10 @@ async function run() {
   await withDbTransaction('order',       (client) => seedOrders(client));
   await withDbTransaction('payment',     (client) => seedPayments(client));
   await withDbTransaction('platform',    (client) => seedPlatform(client));
+  await withDbTransaction('epos',        (client) => seedEpos(client));
 
-  console.log('\nCraveMart seed complete across all 7 databases.\n');
+  console.log('\nCraveMart seed complete across all 8 databases.\n');
+  console.log('Seed EPOS PINs (Fresh Mart): Manager 2468 | Cashier 5831');
   console.log('Seed logins:');
   for (const [role, login] of Object.entries(LOGINS)) {
     const scope = login.storeSlug ? ` (store_slug: ${login.storeSlug})` : '';
@@ -1948,4 +2001,5 @@ module.exports = {
   seedOrders,
   seedPayments,
   seedPlatform,
+  seedEpos,
 };

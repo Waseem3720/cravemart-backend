@@ -63,6 +63,7 @@ const registerStoreRules = [
 const loginRules = [
   emailRule('email'),
   body('password').exists({ values: 'falsy' }).withMessage('password is required.').isString(),
+  body('scope').optional({ nullable: true }).isIn(['store', 'branch']).withMessage('scope must be store or branch.'),
   validate,
 ];
 
@@ -219,13 +220,20 @@ const listUsersRules = [
   validate,
 ];
 
+const ADMIN_ROLES = ['owner', 'finance', 'support', 'custom'];
+const ACCESS_LEVELS = ['full', 'restricted', 'suspended'];
+const API_KEY_STATUSES = ['active', 'disabled'];
+
 const createUserRules = [
   nameRule('full_name'),
   emailRule('email'),
   passwordRule('password'),
   phoneRule('phone'),
   body('role').exists({ values: 'falsy' }).withMessage('role is required.').isIn(ROLES).withMessage(`role must be one of: ${ROLES.join(', ')}.`),
+  body('admin_role').optional({ nullable: true }).isIn(ADMIN_ROLES).withMessage(`admin_role must be one of: ${ADMIN_ROLES.join(', ')}.`),
+  body('permissions').optional({ nullable: true }),
   uuid('store_id', 'body'),
+  uuid('branch_id', 'body'),
   validate,
 ];
 
@@ -233,7 +241,25 @@ const updateUserRules = [
   body('full_name').optional().isString().trim().isLength({ min: 2, max: 120 }),
   body('phone').optional({ nullable: true }).isString().trim().isLength({ max: 30 }),
   body('role').optional().isIn(ROLES).withMessage(`role must be one of: ${ROLES.join(', ')}.`),
+  body('admin_role').optional({ nullable: true }).isIn(ADMIN_ROLES).withMessage(`admin_role must be one of: ${ADMIN_ROLES.join(', ')}.`),
+  body('permissions').optional({ nullable: true }),
   body('status').optional().isIn(USER_STATUSES).withMessage(`status must be one of: ${USER_STATUSES.join(', ')}.`),
+  uuid('branch_id', 'body'),
+  validate,
+];
+
+const storeAccessRules = [
+  body('access_level').optional().isIn(ACCESS_LEVELS).withMessage(`access_level must be one of: ${ACCESS_LEVELS.join(', ')}.`),
+  body('modules').optional().isObject().withMessage('modules must be an object.'),
+  body('services').optional().isArray().withMessage('services must be an array.'),
+  body('dash_widgets').optional({ nullable: true }).isArray().withMessage('dash_widgets must be an array.'),
+  body('max_branches').optional().isInt({ min: 1, max: 500 }).withMessage('max_branches must be between 1 and 500.'),
+  body('status').optional().isIn(STORE_STATUSES).withMessage(`status must be one of: ${STORE_STATUSES.join(', ')}.`),
+  validate,
+];
+
+const apiKeyStatusRules = [
+  body('status').exists({ values: 'falsy' }).withMessage('status is required.').isIn(API_KEY_STATUSES).withMessage(`status must be one of: ${API_KEY_STATUSES.join(', ')}.`),
   validate,
 ];
 
@@ -362,6 +388,8 @@ module.exports = {
   createStoreRules,
   updateStoreRules,
   storeStatusRules,
+  storeAccessRules,
+  apiKeyStatusRules,
   listUsersRules,
   createUserRules,
   updateUserRules,

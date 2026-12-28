@@ -13,7 +13,7 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PREFIX="${DB_NAME_PREFIX:-cravemart}"
-SERVICES="identity catalog inventory order procurement payment platform"
+SERVICES="identity catalog inventory order procurement payment platform epos"
 
 psql_exec() {
   _target_db="$1"

@@ -115,7 +115,11 @@ CREATE TABLE IF NOT EXISTS orders (
   customer_name TEXT NOT NULL,
   customer_email TEXT,
   customer_phone TEXT,
-  order_type TEXT NOT NULL DEFAULT 'delivery' CHECK (order_type IN ('delivery', 'pickup')),
+  branch_id UUID,
+  till_id UUID,
+  source TEXT NOT NULL DEFAULT 'online' CHECK (source IN ('online', 'epos', 'pos', 'phone', 'marketplace')),
+  client_id TEXT,
+  order_type TEXT NOT NULL DEFAULT 'delivery' CHECK (order_type IN ('delivery', 'pickup', 'in_store')),
   status TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'cancelled', 'failed')),
   payment_status TEXT NOT NULL DEFAULT 'unpaid'
@@ -125,6 +129,7 @@ CREATE TABLE IF NOT EXISTS orders (
   discount_pence INTEGER NOT NULL DEFAULT 0 CHECK (discount_pence >= 0),
   delivery_fee_pence INTEGER NOT NULL DEFAULT 0 CHECK (delivery_fee_pence >= 0),
   tax_pence INTEGER NOT NULL DEFAULT 0 CHECK (tax_pence >= 0),
+  tip_pence INTEGER NOT NULL DEFAULT 0 CHECK (tip_pence >= 0),
   total_pence INTEGER NOT NULL DEFAULT 0 CHECK (total_pence >= 0),
   coupon_code TEXT,
   zone_id UUID REFERENCES delivery_zones (id) ON DELETE SET NULL,

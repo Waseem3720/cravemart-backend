@@ -65,12 +65,18 @@ async function createPlan(auth, payload = {}) {
   return planModel.create({
     code,
     name,
+    plan_type: cleanText(payload.plan_type, 40) || 'store',
     description: cleanText(payload.description, 500),
     monthly_price_pence: monthly,
     yearly_price_pence: yearly,
+    trial_days: Math.max(0, intOr(payload.trial_days, 14)),
+    is_popular: boolOr(payload.is_popular, false),
+    commission_bps: Math.min(10000, Math.max(0, intOr(payload.commission_bps, 0))),
     max_products: nullableLimit(payload.max_products) ?? null,
     max_users: nullableLimit(payload.max_users) ?? null,
     max_riders: nullableLimit(payload.max_riders) ?? null,
+    max_branches: Math.max(1, intOr(payload.max_branches, 1)),
+    max_terminals: Math.max(1, intOr(payload.max_terminals, 1)),
     features: cleanFeatures(payload.features) || [],
     is_active: boolOr(payload.is_active, true),
     sort_order: intOr(payload.sort_order, 0),
@@ -99,6 +105,7 @@ async function updatePlan(auth, id, payload = {}) {
     }
     patch.code = code;
   }
+  if (payload.plan_type !== undefined) patch.plan_type = cleanText(payload.plan_type, 40) || 'store';
   if (payload.description !== undefined) patch.description = cleanText(payload.description, 500);
   if (payload.monthly_price_pence !== undefined) {
     patch.monthly_price_pence = priceValue(payload.monthly_price_pence, plan.monthly_price_pence);
@@ -106,9 +113,14 @@ async function updatePlan(auth, id, payload = {}) {
   if (payload.yearly_price_pence !== undefined) {
     patch.yearly_price_pence = priceValue(payload.yearly_price_pence, plan.yearly_price_pence);
   }
+  if (payload.trial_days !== undefined) patch.trial_days = Math.max(0, intOr(payload.trial_days, plan.trial_days ?? 14));
+  if (payload.is_popular !== undefined) patch.is_popular = boolOr(payload.is_popular, plan.is_popular);
+  if (payload.commission_bps !== undefined) patch.commission_bps = Math.min(10000, Math.max(0, intOr(payload.commission_bps, plan.commission_bps ?? 0)));
   if (payload.max_products !== undefined) patch.max_products = nullableLimit(payload.max_products);
   if (payload.max_users !== undefined) patch.max_users = nullableLimit(payload.max_users);
   if (payload.max_riders !== undefined) patch.max_riders = nullableLimit(payload.max_riders);
+  if (payload.max_branches !== undefined) patch.max_branches = Math.max(1, intOr(payload.max_branches, plan.max_branches ?? 1));
+  if (payload.max_terminals !== undefined) patch.max_terminals = Math.max(1, intOr(payload.max_terminals, plan.max_terminals ?? 1));
   if (payload.features !== undefined) patch.features = cleanFeatures(payload.features);
   if (payload.is_active !== undefined) patch.is_active = boolOr(payload.is_active, plan.is_active);
   if (payload.sort_order !== undefined) patch.sort_order = intOr(payload.sort_order, plan.sort_order);

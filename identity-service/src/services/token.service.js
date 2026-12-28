@@ -88,7 +88,15 @@ async function issueTokens(actorType, actor, store, meta = {}) {
     email: actor.email || null,
     full_name: actor.full_name || null,
   };
-  if (actorType === 'user') claims.role = actor.role;
+  if (actorType === 'user') {
+    claims.role = actor.role;
+    claims.branch_id = actor.branch_id || null;
+    claims.tv = actor.token_version ?? 0;
+    if (actor.role === 'platform_admin') {
+      claims.admin_role = actor.admin_role || 'owner';
+      claims.permissions = actor.permissions ?? 'ALL';
+    }
+  }
 
   return {
     access_token: signAccessToken(claims),
