@@ -6,7 +6,6 @@ const { ok } = require('../utils/response');
 const HttpError = require('../utils/http-error');
 
 const router = express.Router();
-router.use(requireAuth);
 
 function resolveStore(req) {
   if (req.auth.isService || req.auth.role === 'platform_admin') {
@@ -16,7 +15,7 @@ function resolveStore(req) {
 }
 
 // GET /api/products/branch-overrides?branch_id=
-router.get('/branch-overrides', asyncHandler(async (req, res) => {
+router.get('/branch-overrides', requireAuth, asyncHandler(async (req, res) => {
   const storeId = resolveStore(req);
   const branchId = req.query.branch_id;
   if (!storeId || !branchId) throw HttpError.badRequest('store_id and branch_id are required.');
@@ -33,7 +32,7 @@ router.get('/branch-overrides', asyncHandler(async (req, res) => {
 }));
 
 // PUT /api/products/branch-overrides
-router.put('/branch-overrides', requireRole('platform_admin', 'store_owner', 'store_manager'), asyncHandler(async (req, res) => {
+router.put('/branch-overrides', requireAuth, requireRole('platform_admin', 'store_owner', 'store_manager'), asyncHandler(async (req, res) => {
   const storeId = resolveStore(req);
   const { branch_id: branchId, product_id: productId, price_pence: pricePence, is_active: isActive } = req.body;
   if (!storeId || !branchId || !productId) throw HttpError.badRequest('branch_id and product_id are required.');
