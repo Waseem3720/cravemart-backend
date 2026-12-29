@@ -107,6 +107,15 @@ const MEDIA_CATEGORIES = Object.freeze({
     permissions: [{ actorType: 'user', roles: ['platform_admin'], requiresExplicitStoreId: true }],
     references: [{ db: 'platform', table: 'invoices', column: 'pdf_url' }],
   },
+  customer_avatar: {
+    folder: 'customers',
+    kind: 'image',
+    allowedFormats: IMAGE_FORMATS,
+    maxBytes: config.upload.maxImageBytes,
+    access: 'public',
+    permissions: [{ actorType: 'customer', roles: [] }],
+    references: [{ db: 'identity', table: 'customers', column: 'avatar_url' }],
+  },
 });
 
 // Lookup by folder name (used when authorizing deletes from a storage key).

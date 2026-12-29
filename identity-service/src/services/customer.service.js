@@ -117,6 +117,10 @@ async function updateMe(auth, payload) {
     }
   }
 
+  if (payload.avatar_url !== undefined) {
+    patch.avatar_url = payload.avatar_url ? String(payload.avatar_url).trim() : null;
+  }
+
   if (payload.marketing_opt_in !== undefined) {
     patch.marketing_opt_in = payload.marketing_opt_in === true;
   }

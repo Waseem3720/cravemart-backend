@@ -284,6 +284,7 @@ const updateCustomerMeRules = [
   body('full_name').optional().isString().trim().isLength({ min: 2, max: 120 }).withMessage('full_name must be 2 to 120 characters.'),
   body('phone').optional({ nullable: true }).isString().trim().isLength({ max: 30 }),
   body('email').optional({ nullable: true }).isString().trim().isEmail().withMessage('Enter a valid email address.').isLength({ max: 190 }),
+  body('avatar_url').optional({ nullable: true }).isString().trim().isLength({ max: 500 }).withMessage('avatar_url must be 500 characters or less.'),
   body('marketing_opt_in').optional().isBoolean().withMessage('marketing_opt_in must be true or false.'),
   body('current_password').optional({ nullable: true }).isString().isLength({ max: 128 }),
   body('new_password').optional({ nullable: true }).isString().isLength({ min: 8, max: 128 }).withMessage('new_password must be 8 to 128 characters.'),

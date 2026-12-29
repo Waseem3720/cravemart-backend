@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS customers (
   full_name TEXT NOT NULL,
   email TEXT,
   phone TEXT,
+  avatar_url TEXT,
   password_hash TEXT,
   status TEXT NOT NULL DEFAULT 'active'
     CHECK (status IN ('active', 'blocked')),

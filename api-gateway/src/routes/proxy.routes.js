@@ -18,7 +18,7 @@ const ROUTE_TABLE = [
   },
   {
     name: 'catalog',
-    prefixes: ['/api/categories', '/api/brands', '/api/products', '/api/reviews', '/api/banners'],
+    prefixes: ['/api/categories', '/api/brands', '/api/products', '/api/reviews', '/api/banners', '/api/favourites'],
   },
   {
     name: 'inventory',

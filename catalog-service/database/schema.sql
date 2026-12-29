@@ -190,6 +190,21 @@ CREATE TABLE IF NOT EXISTS branch_category_overrides (
 CREATE INDEX IF NOT EXISTS idx_branch_category_overrides_store ON branch_category_overrides (store_id, branch_id);
 
 -- ---------------------------------------------------------------------------
+-- customer_favourites (saved wishlist items per customer)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS customer_favourites (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  store_id UUID NOT NULL,
+  customer_id UUID NOT NULL,
+  product_id UUID NOT NULL REFERENCES products (id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (store_id, customer_id, product_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_customer_favourites_customer
+  ON customer_favourites (store_id, customer_id, created_at DESC);
+
+-- ---------------------------------------------------------------------------
 -- updated_at triggers
 -- ---------------------------------------------------------------------------
 DROP TRIGGER IF EXISTS trg_categories_updated_at ON categories;

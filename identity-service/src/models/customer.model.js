@@ -1,11 +1,11 @@
 const db = require('../config/db');
 
 const CUSTOMER_COLUMNS = `
-  id, store_id, full_name, email, phone, status, marketing_opt_in,
+  id, store_id, full_name, email, phone, avatar_url, status, marketing_opt_in,
   email_verified_at, last_login_at, created_at, updated_at
 `;
 
-const UPDATABLE = ['full_name', 'phone', 'email', 'marketing_opt_in', 'status'];
+const UPDATABLE = ['full_name', 'phone', 'email', 'avatar_url', 'marketing_opt_in', 'status'];
 
 function runner(client) {
   return client || db;
@@ -92,7 +92,7 @@ async function anonymize(id, client) {
   const { rows } = await runner(client).query(
     `UPDATE customers
         SET status = 'blocked', full_name = 'Deleted customer', email = NULL, phone = NULL,
-            password_hash = NULL, marketing_opt_in = FALSE
+            avatar_url = NULL, password_hash = NULL, marketing_opt_in = FALSE
       WHERE id = $1
       RETURNING ${CUSTOMER_COLUMNS}`,
     [id]
